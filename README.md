@@ -253,9 +253,9 @@ output for that state, never that the feed withholds them.
 | `get_usage` (quota-exempt) | ✅ | ✅ | ✅ | ✅ |
 | `list_completed_matches`, `get_match_tape` (point-by-point tape), `get_history_coverage` | — | ✅¹ | ✅ | ✅ |
 | `list_archive_matches` `get_archive_match` `list_archive_players` `get_archive_career` `get_h2h` (results archive · head-to-head) | — | ✅¹ | ✅ | ✅ |
-| `list_match_events` `list_markets` `get_market_prices` | — | — | ✅ | ✅ |
-| `list_rankings` — full published table (no `player`) | — | — | ✅ | ✅ |
-| `list_history_packages` `get_history_package` (`kind="tape"`) | — | — | ✅³ | ✅ |
+| `list_match_events` `list_markets` `get_market_prices` | — | — | —⁴ | ✅ |
+| `list_rankings` — full published table (no `player`) | — | — | —⁴ | ✅ |
+| `list_history_packages` `get_history_package` (`kind="tape"`) | — | — | —⁴ | ✅³ |
 | `list_rankings` — per-player as-of records (`player=`) | — | — | — | ✅ |
 | history packages with a non-tape `kind` or `year=` archive listing | — | — | — | ✅³ |
 | `get_match_statistics` (aces, serve split, hold/break %) | — | — | — | ✅ |
@@ -267,6 +267,9 @@ output for that state, never that the feed withholds them.
 ¹ Also unlocked by any History plan, which works on top of a FREE key.
 ² `status="completed"` needs BASIC (or any History plan); `live` and `upcoming` are FREE.
 ³ Year-archive exports are also unlocked by History Business or a 1-year package.
+⁴ A Pro subscription that was active when the change took effect on 30 December 2026 keeps these while it runs.
+
+PRO is the BASIC data with 10,000 calls a day and 300 a minute.
 
 ## Quotas
 
@@ -282,9 +285,10 @@ Every response carries `X-RateLimit-Limit` / `X-RateLimit-Remaining` /
 (current to the second, plus a 30-day history) without spending quota.
 
 A FREE key's 100/day works out to a poll every ~15 minutes — don't poll faster
-on FREE. For an always-on dashboard, BASIC is the tier to start at.
+on FREE. Live scores pushed to a site or app are an ULTRA use, on the push feed.
 
-Calling above your tier raises `UpgradeRequired`, which tells you which tier you need:
+Calling above your tier raises `UpgradeRequired`. Its `required_tier` is the plan
+the API names in its answer:
 
 ```python
 from livetennisapi import UpgradeRequired
@@ -294,6 +298,10 @@ try:
 except UpgradeRequired as exc:
     print(exc.required_tier)   # 'ULTRA'
 ```
+
+`exc.tier_source` says where the plan came from: `"body"` when the API named it,
+`"caller"` for the ULTRA live feeds, `"table"` for the SDK's own fallback. The
+message names a plan only for `"body"` and `"caller"`. Otherwise it says "a higher plan".
 
 ## Errors
 
@@ -394,8 +402,8 @@ for point in client.iter_match_points(18953):
 
 **Point-in-time rankings** (`list_rankings`) answer what every other ranking
 field cannot: the rank in force ON a date, per system, never collapsed across
-systems. Two modes, two gates — the full published table for one `system` is
-PRO; per-player as-of records (`player=`, repeatable ≤50) are ULTRA. ATP/WTA
+systems. Both modes are ULTRA: the full published table for one `system`, and
+per-player as-of records (`player=`, repeatable ≤50). ATP/WTA
 rows carry `previous_rank` (the prior snapshot week); UTR is a rating with
 null rank. `system="elo"` is served too — never included implicitly, only
 when named — with its companion parameters passed through as given: `tour`
@@ -403,7 +411,7 @@ when named — with its companion parameters passed through as given: `tour`
 `min_matches`, `activity_weeks`.
 
 ```python
-page = client.list_rankings(system="atp", as_of="2026-07-01")   # PRO listing
+page = client.list_rankings(system="atp", as_of="2026-07-01")   # ULTRA listing
 page = client.list_rankings(player=[925, 1137])                 # ULTRA as-of
 page = client.list_rankings(system="elo", tour="atp")           # Elo leaderboard
 ```
@@ -421,10 +429,9 @@ reaches back decades; `get_match_rally` resolves our match ids and answers a
 distinguishable 404 `not_charted`). `get_charting_player` /
 `get_charting_match` serve the summed charting stat families.
 
-**Bulk packages** (`list_history_packages` / `get_history_package`, PRO;
-non-tape kinds and `year=` listings ULTRA) are pre-built monthly exports —
-JSONL is one line per match with coverage meta included, CSV one row per
-point.
+**Bulk packages** (`list_history_packages` / `get_history_package`, ULTRA)
+are pre-built monthly exports. JSONL is one line per match with coverage meta
+included, CSV one row per point.
 
 ## Singles vs doubles, and the coverage table
 

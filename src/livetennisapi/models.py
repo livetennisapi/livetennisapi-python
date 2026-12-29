@@ -235,7 +235,7 @@ class Price(Model):
 
 @dataclass
 class Market(Model):
-    """A match-winner market. PRO tier and above."""
+    """A match-winner market. ULTRA tier."""
 
     _datetime_fields: ClassVar[tuple[str, ...]] = ("end_date",)
 
@@ -265,7 +265,7 @@ class Analysis(Model):
 
 @dataclass
 class Event(Model):
-    """A match event. PRO tier and above."""
+    """A match event. ULTRA tier."""
 
     _datetime_fields: ClassVar[tuple[str, ...]] = ("timestamp",)
 
@@ -307,9 +307,9 @@ class Fixture(Model):
 class Match(Model):
     """A match.
 
-    ``market`` is present from PRO, ``analysis`` from ULTRA — both are absent
-    (not null) below those tiers, so treat ``None`` as "not entitled or not
-    available" rather than "no market exists".
+    ``market`` and ``analysis`` are present on ULTRA. Both are absent (not
+    null) below it, so treat ``None`` as "not entitled or not available"
+    rather than "no market exists".
     """
 
     _datetime_fields: ClassVar[tuple[str, ...]] = ("scheduled_time", "event_status_updated_at")
