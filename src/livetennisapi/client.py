@@ -195,7 +195,7 @@ class LiveTennisAPI(_BaseClient):
         )
 
     def get_match(self, match_id: int) -> Match | None:
-        """Full match detail. Embeds ``market`` at PRO and ``analysis`` at ULTRA."""
+        """Full match detail. Embeds ``market`` and ``analysis`` at ULTRA."""
         return Match.from_dict(self._request(f"/matches/{match_id}"))
 
     def get_match_score(self, match_id: int) -> Score | None:
@@ -203,7 +203,7 @@ class LiveTennisAPI(_BaseClient):
         return Score.from_dict(self._request(f"/matches/{match_id}/score"))
 
     def list_match_events(self, match_id: int, *, limit: int = 50, offset: int = 0) -> Page:
-        """Match events, newest first. **PRO.**"""
+        """Match events, newest first. **ULTRA.**"""
         return _page(
             self._request(f"/matches/{match_id}/events", self._params({"limit": limit, "offset": offset})),
             Event,
@@ -227,11 +227,11 @@ class LiveTennisAPI(_BaseClient):
         return Player.from_dict(self._request(f"/players/{player_id}"))
 
     def list_markets(self, match_id: int) -> Page:
-        """Match-winner market(s) for a match. **PRO.**"""
+        """Match-winner market(s) for a match. **ULTRA.**"""
         return _page(self._request("/markets", {"match_id": match_id}), Market)
 
     def get_market_prices(self, match_id: int, *, limit: int = 50) -> Market | None:
-        """Market with recent price ticks per side, newest first. **PRO.**"""
+        """Market with recent price ticks per side, newest first. **ULTRA.**"""
         return Market.from_dict(self._request(f"/markets/{match_id}/prices", self._params({"limit": limit})))
 
     def list_completed_matches(
@@ -525,14 +525,14 @@ class LiveTennisAPI(_BaseClient):
         limit: int = 50,
         offset: int = 0,
     ) -> Page:
-        """Point-in-time rankings, in two modes with two gates.
+        """Point-in-time rankings, in two modes. Both are **ULTRA**.
 
-        - **Listing (PRO)** — omit ``player`` and name exactly one ``system``:
+        - **Listing** — omit ``player`` and name exactly one ``system``:
           the full published table in rank order, the newest week at or before
           ``as_of``. Rows carry ``player_name`` as published and a null
           ``player_id`` for players outside our roster, so the table has no
           silent holes. ``utr`` has no listing (a rating, not a ranking).
-        - **Per-player as-of (ULTRA)** — pass ``player`` (an id or a list,
+        - **Per-player as-of** — pass ``player`` (an id or a list,
           repeated on the wire, max 50): per system, the newest record
           effective ON OR BEFORE ``as_of`` — never one dated after it.
 
@@ -571,7 +571,7 @@ class LiveTennisAPI(_BaseClient):
         )
 
     def list_history_packages(self, *, kind: str | None = None, year: str | None = None) -> Page:
-        """Pre-built monthly bulk packages, newest period first. **PRO.**
+        """Pre-built monthly bulk packages, newest period first. **ULTRA.**
 
         ``kind`` picks the package family — ``"tape"`` (the default:
         point-by-point match tapes), ``"rankings"`` (as-of ranking records,
@@ -589,7 +589,7 @@ class LiveTennisAPI(_BaseClient):
         )
 
     def get_history_package(self, period: str, *, kind: str | None = None) -> HistoryPackage | None:
-        """One monthly package's manifest — files, sizes and checksums. **PRO.**
+        """One monthly package's manifest — files, sizes and checksums. **ULTRA.**
 
         ``period`` is ``YYYY-MM`` — except for the yearly kinds
         (``"rally"``, ``"archive"``), whose period is a bare ``YYYY``.

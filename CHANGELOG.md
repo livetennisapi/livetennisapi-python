@@ -3,6 +3,23 @@
 All notable changes to this project are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.8.2] - 2026-12-30
+
+### Changed
+- Match events, market prices, the rankings listing, player statistics and the bulk history packages moved from PRO to ULTRA on 30 December 2026.
+  The path table, the doc comments and the README now say ULTRA.
+  A Pro subscription that was active when the change took effect keeps these while it runs.
+- PRO is the BASIC data with 10,000 calls a day and 300 a minute.
+- `UpgradeRequired.required_tier` now reads the plan from the 403 body's `upgrade_tier` first.
+  A plan the SDK knows for certain comes next (the live feeds are ULTRA only), and the path table last.
+- The error message names a plan only when the API or a certain caller named it. Otherwise it says "a higher plan". The CLI follows the same rule.
+
+### Added
+- `UpgradeRequired.tier_source` says where the plan came from, and `UpgradeRequired.named_tier` returns it only when the API or a certain caller named it.
+
+### Removed
+- The README line that put an always-on dashboard on BASIC.
+
 ## [1.8.1] - 2026-12-11
 
 ### Changed

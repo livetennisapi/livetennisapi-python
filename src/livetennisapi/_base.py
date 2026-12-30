@@ -13,17 +13,18 @@ from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urljoin
 
-from .errors import AbuseThrottled, RateLimited, UpgradeRequired, error_for_status
+from .errors import AbuseThrottled, RateLimited, UpgradeRequired, _plan_named_in, error_for_status
 
 DEFAULT_BASE_URL = "https://api.livetennisapi.com/api/public/v1"
 DEFAULT_TIMEOUT = 30.0
 DEFAULT_MAX_RETRIES = 2
 
-#: Endpoints that need more than the FREE floor, so a 403 can say which tier
-#: is needed rather than surfacing the API's bare
-#: ``{"error": "upgrade_required"}``. First matching marker wins — ``/rally``
-#: sits above ``/history`` deliberately, so ``/history/matches/{id}/rally``
-#: names ULTRA rather than BASIC.
+#: Endpoints that need more than the FREE floor. This table is the last
+#: fallback for ``required_tier``: the API names the plan in the 403 body's
+#: ``upgrade_tier``, and that answer always wins. The first matching marker
+#: wins. ``/rally`` and ``/packages`` sit above ``/history`` on purpose, so
+#: ``/history/matches/{id}/rally`` and ``/history/packages`` name ULTRA
+#: rather than BASIC.
 _TIER_REQUIREMENTS: tuple[tuple[str, str], ...] = (
     ("/analysis", "ULTRA"),
     ("/statistics", "ULTRA"),
@@ -31,39 +32,57 @@ _TIER_REQUIREMENTS: tuple[tuple[str, str], ...] = (
     ("/rally", "ULTRA"),
     ("/charting", "ULTRA"),
     ("/ws-token", "ULTRA"),
-    ("/events", "PRO"),
-    ("/markets", "PRO"),
-    ("/prices", "PRO"),
+    ("/events", "ULTRA"),
+    ("/markets", "ULTRA"),
+    ("/prices", "ULTRA"),
+    ("/rankings", "ULTRA"),
+    ("/stats", "ULTRA"),
+    ("/packages", "ULTRA"),
     ("/history", "BASIC"),
     ("/h2h", "BASIC"),
 )
 
+#: Endpoints whose plan the SDK knows for certain. The live feeds are ULTRA
+#: only, so a refused token mint names ULTRA even when the body names none.
+_CERTAIN_TIERS: tuple[tuple[str, str], ...] = (("/ws-token", "ULTRA"),)
+
 
 def _required_tier_for(path: str, params: Mapping[str, Any] | None = None) -> str | None:
-    """The lowest tier that unlocks a request, where the SDK can know it.
+    """The path table's guess at the plan that unlocks a request.
 
-    A few endpoints gate on their PARAMETERS rather than their path, so the
-    request's params take part in the answer:
-
-    - ``/rankings`` — the rank-ordered listing (no ``player``) is PRO; the
-      per-player as-of mode (``player=``) is ULTRA.
-    - ``/history/packages`` — tape packages are PRO; any non-tape ``kind``
-      (rankings, rally) and the ``year=`` archive listing are ULTRA.
-    - ``/matches?status=completed`` — completed listings need BASIC even
-      though ``/matches`` itself is FREE.
+    Used only when the 403 body names no plan. ``/matches?status=completed``
+    gates on its parameters: completed listings need BASIC even though
+    ``/matches`` itself is FREE.
     """
     params = params or {}
-    if "/rankings" in path:
-        return "ULTRA" if params.get("player") else "PRO"
-    if "/history/packages" in path:
-        kind = str(params.get("kind") or "tape")
-        return "ULTRA" if kind != "tape" or params.get("year") else "PRO"
     if path.rstrip("/").endswith("/matches") and "/history" not in path and params.get("status") == "completed":
         return "BASIC"
     for marker, tier in _TIER_REQUIREMENTS:
         if marker in path:
             return tier
     return None
+
+
+def _certain_tier_for(path: str) -> str | None:
+    """The plan for endpoints whose gate the SDK knows for certain."""
+    for marker, tier in _CERTAIN_TIERS:
+        if marker in path:
+            return tier
+    return None
+
+
+def _upgrade_tier(body: Any, path: str, params: Mapping[str, Any] | None) -> tuple[str | None, str | None]:
+    """``(required_tier, tier_source)`` for a 403, best source first."""
+    tier = _plan_named_in(body)
+    if tier is not None:
+        return tier, "body"
+    tier = _certain_tier_for(path)
+    if tier is not None:
+        return tier, "caller"
+    tier = _required_tier_for(path, params)
+    if tier is not None:
+        return tier, "table"
+    return None, None
 
 
 def _retry_after_seconds(headers: Mapping[str, str]) -> float | None:
@@ -148,13 +167,15 @@ class _BaseClient:
 
         cls = error_for_status(status)
         if cls is UpgradeRequired:
+            tier, source = _upgrade_tier(body, path, params)
             raise UpgradeRequired(
                 message,
                 status_code=status,
                 body=body,
                 headers=headers,
                 request_url=url,
-                required_tier=_required_tier_for(path, params),
+                required_tier=tier,
+                tier_source=source,
             )
         if cls is RateLimited:
             # Three distinct 429 bodies share the status code: the per-minute

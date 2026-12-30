@@ -95,23 +95,91 @@ class TestErrorMapping:
         with pytest.raises(UpgradeRequired) as exc:
             client.get_match_analysis(1)
         assert exc.value.required_tier == "ULTRA"
-        assert "ULTRA" in str(exc.value)
+        assert exc.value.tier_source == "table"
+        # The table is a fallback, so the message names no plan.
+        assert "needs a higher plan" in str(exc.value)
+        assert "ULTRA" not in str(exc.value)
 
-    def test_upgrade_required_names_pro_for_events(self):
+    def test_body_naming_ultra_gives_a_message_naming_ultra(self):
+        client = client_returning(
+            httpx.Response(403, json={"error": "upgrade_required", "upgrade_tier": "ultra"}),
+            max_retries=0,
+        )
+        with pytest.raises(UpgradeRequired) as exc:
+            client.list_match_events(1)
+        assert exc.value.required_tier == "ULTRA"
+        assert exc.value.tier_source == "body"
+        assert exc.value.named_tier == "ULTRA"
+        assert str(exc.value).endswith(
+            ": this endpoint needs the ULTRA plan. See https://livetennisapi.com/#pricing"
+        )
+
+    def test_body_naming_no_plan_gives_the_higher_plan_wording(self):
         client = client_returning(
             httpx.Response(403, json={"error": "upgrade_required"}), max_retries=0
         )
         with pytest.raises(UpgradeRequired) as exc:
             client.list_match_events(1)
-        assert exc.value.required_tier == "PRO"
+        assert exc.value.named_tier is None
+        assert str(exc.value).endswith(
+            ": this endpoint needs a higher plan. See https://livetennisapi.com/#pricing"
+        )
 
-    def test_upgrade_required_names_pro_for_markets(self):
+    def test_body_plan_beats_the_path_table(self):
+        """The API's answer wins over the table, whatever the path says."""
+        client = client_returning(
+            httpx.Response(403, json={"error": "upgrade_required", "upgrade_tier": " Basic "}),
+            max_retries=0,
+        )
+        with pytest.raises(UpgradeRequired) as exc:
+            client.get_match_analysis(1)
+        assert exc.value.required_tier == "BASIC"
+        assert exc.value.tier_source == "body"
+        assert "needs the BASIC plan" in str(exc.value)
+
+    @pytest.mark.parametrize("value", ["platinum", "", 3, None])
+    def test_unknown_body_plan_falls_back_to_the_table(self, value):
+        client = client_returning(
+            httpx.Response(403, json={"error": "upgrade_required", "upgrade_tier": value}),
+            max_retries=0,
+        )
+        with pytest.raises(UpgradeRequired) as exc:
+            client.list_markets(1)
+        assert exc.value.required_tier == "ULTRA"
+        assert exc.value.tier_source == "table"
+        assert "needs a higher plan" in str(exc.value)
+
+    def test_ws_token_names_ultra_for_certain(self):
+        """The live feeds are ULTRA only, so the SDK can name the plan itself."""
         client = client_returning(
             httpx.Response(403, json={"error": "upgrade_required"}), max_retries=0
         )
         with pytest.raises(UpgradeRequired) as exc:
-            client.list_markets(1)
-        assert exc.value.required_tier == "PRO"
+            client.get_ws_token()
+        assert exc.value.tier_source == "caller"
+        assert "needs the ULTRA plan" in str(exc.value)
+
+    def test_upgrade_required_names_ultra_for_events(self):
+        client = client_returning(
+            httpx.Response(403, json={"error": "upgrade_required"}), max_retries=0
+        )
+        with pytest.raises(UpgradeRequired) as exc:
+            client.list_match_events(1)
+        assert exc.value.required_tier == "ULTRA"
+
+    def test_upgrade_required_names_ultra_for_markets(self):
+        for call in (lambda c: c.list_markets(1), lambda c: c.get_market_prices(1)):
+            client = client_returning(
+                httpx.Response(403, json={"error": "upgrade_required"}), max_retries=0
+            )
+            with pytest.raises(UpgradeRequired) as exc:
+                call(client)
+            assert exc.value.required_tier == "ULTRA"
+
+    def test_player_stats_path_names_ultra(self):
+        from livetennisapi._base import _required_tier_for
+
+        assert _required_tier_for("/players/925/stats") == "ULTRA"
 
     def test_upgrade_required_names_basic_for_history(self):
         """FREE stops short of /history/matches, so a free key hitting it must be
@@ -180,38 +248,32 @@ class TestErrorMapping:
                 call(client)
             assert exc.value.required_tier == "ULTRA"
 
-    def test_rankings_listing_names_pro_but_per_player_names_ultra(self):
-        """/rankings gates on its parameters: listing (no player) is PRO, the
-        per-player as-of mode is ULTRA — the 403 must name the right one."""
-        client = client_returning(
-            httpx.Response(403, json={"error": "upgrade_required"}), max_retries=0
-        )
-        with pytest.raises(UpgradeRequired) as exc:
-            client.list_rankings(system="atp")
-        assert exc.value.required_tier == "PRO"
+    def test_rankings_name_ultra_in_both_modes(self):
+        """/rankings is ULTRA as a listing and in the per-player as-of mode."""
+        for kwargs in ({"system": "atp"}, {"player": [925, 1137]}):
+            client = client_returning(
+                httpx.Response(403, json={"error": "upgrade_required"}), max_retries=0
+            )
+            with pytest.raises(UpgradeRequired) as exc:
+                client.list_rankings(**kwargs)
+            assert exc.value.required_tier == "ULTRA", kwargs
 
-        client = client_returning(
-            httpx.Response(403, json={"error": "upgrade_required"}), max_retries=0
-        )
-        with pytest.raises(UpgradeRequired) as exc:
-            client.list_rankings(player=[925, 1137])
-        assert exc.value.required_tier == "ULTRA"
-
-    def test_packages_name_pro_but_non_tape_kinds_and_year_name_ultra(self):
-        client = client_returning(
-            httpx.Response(403, json={"error": "upgrade_required"}), max_retries=0
-        )
-        with pytest.raises(UpgradeRequired) as exc:
-            client.list_history_packages()
-        assert exc.value.required_tier == "PRO"
-
-        for kwargs in ({"kind": "rankings"}, {"kind": "rally"}, {"year": "2025"}):
+    def test_packages_name_ultra_for_every_kind(self):
+        for kwargs in ({}, {"kind": "tape"}, {"kind": "rankings"}, {"kind": "rally"}, {"year": "2025"}):
             client = client_returning(
                 httpx.Response(403, json={"error": "upgrade_required"}), max_retries=0
             )
             with pytest.raises(UpgradeRequired) as exc:
                 client.list_history_packages(**kwargs)
             assert exc.value.required_tier == "ULTRA", kwargs
+
+        client = client_returning(
+            httpx.Response(403, json={"error": "upgrade_required"}), max_retries=0
+        )
+        with pytest.raises(UpgradeRequired) as exc:
+            client.get_history_package("2026-11")
+        # /packages sits above the BASIC /history marker.
+        assert exc.value.required_tier == "ULTRA"
 
     def test_completed_matches_listing_names_basic(self):
         """`/matches?status=completed` is gated even though /matches is FREE."""
@@ -229,6 +291,8 @@ class TestErrorMapping:
         with pytest.raises(UpgradeRequired) as exc:
             client.list_matches(status="live")
         assert exc.value.required_tier is None
+        assert exc.value.tier_source is None
+        assert "needs a higher plan" in str(exc.value)
 
     def test_tape_names_basic(self):
         client = client_returning(
@@ -903,3 +967,44 @@ class TestParity:
         for name in endpoints:
             assert hasattr(LiveTennisAPI, name), f"sync client missing {name}"
             assert hasattr(AsyncLiveTennisAPI, name), f"async client missing {name}"
+
+
+class TestUpgradeMessages:
+    """The CLI and the live feed follow the same rule as the REST error."""
+
+    def _run_cli(self, monkeypatch, capsys, body):
+        from livetennisapi import cli
+
+        monkeypatch.setattr(
+            cli,
+            "LiveTennisAPI",
+            lambda *a, **k: client_returning(httpx.Response(403, json=body), max_retries=0),
+        )
+        code = cli.main(["--api-key", "twjp_test", "history"])
+        return code, capsys.readouterr()
+
+    def test_cli_names_the_plan_the_body_names(self, monkeypatch, capsys):
+        code, out = self._run_cli(monkeypatch, capsys, {"error": "upgrade_required", "upgrade_tier": "ULTRA"})
+        assert code == 3
+        assert "This endpoint needs the ULTRA plan. See https://livetennisapi.com/#pricing" in out.out + out.err
+
+    def test_cli_says_a_higher_plan_when_the_body_names_none(self, monkeypatch, capsys):
+        code, out = self._run_cli(monkeypatch, capsys, {"error": "upgrade_required"})
+        assert code == 3
+        assert "This endpoint needs a higher plan. See https://livetennisapi.com/#pricing" in out.out + out.err
+
+    def test_live_feed_refusal_reads_the_frame_first(self):
+        from livetennisapi.ws import LiveScoreStream
+
+        with pytest.raises(UpgradeRequired) as exc:
+            LiveScoreStream._raise_frame_error({"error": "upgrade_required", "upgrade_tier": "ultra"})
+        assert exc.value.tier_source == "body"
+        assert "needs the ULTRA plan" in str(exc.value)
+
+    def test_live_feed_refusal_without_a_plan_still_names_ultra(self):
+        from livetennisapi.ws import LiveScoreStream
+
+        with pytest.raises(UpgradeRequired) as exc:
+            LiveScoreStream._raise_frame_error({"error": "upgrade_required"})
+        assert exc.value.tier_source == "caller"
+        assert "needs the ULTRA plan" in str(exc.value)

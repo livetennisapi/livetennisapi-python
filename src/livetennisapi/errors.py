@@ -127,28 +127,70 @@ class Unauthorized(APIStatusError):
     status_code = 401
 
 
-class UpgradeRequired(APIStatusError):
-    """403 — the endpoint exists but your tier does not unlock it.
+#: The plans a 403 body may name in ``upgrade_tier``.
+_PLANS = frozenset({"FREE", "BASIC", "PRO", "ULTRA"})
 
-    This is not an authentication failure. The key is valid; the plan is too
-    low. ``required_tier`` is the lowest tier that unlocks the endpoint, which
-    the library infers from the endpoint rather than the response body (the API
-    returns only ``{"error": "upgrade_required"}``).
+#: Where :attr:`UpgradeRequired.required_tier` came from.
+_NAMED_SOURCES = ("body", "caller")
+
+
+def _plan_named_in(body: Any) -> str | None:
+    """The plan a refusal body names in ``upgrade_tier``, upper-cased.
+
+    The API names the plan that unlocks the endpoint, for example
+    ``{"error": "upgrade_required", "upgrade_tier": "ultra"}``. The value is
+    read case-insensitively and kept only when it is a known plan.
+    """
+    if not isinstance(body, Mapping):
+        return None
+    value = body.get("upgrade_tier")
+    if not isinstance(value, str):
+        return None
+    plan = value.strip().upper()
+    return plan if plan in _PLANS else None
+
+
+class UpgradeRequired(APIStatusError):
+    """403: the endpoint exists but your plan does not unlock it.
+
+    This is not an authentication failure. The key is valid and the plan is
+    too low. ``required_tier`` is the plan that unlocks the endpoint. The API
+    names it in the 403 body's ``upgrade_tier``, and that answer always wins.
+    When the body names none, the SDK uses a plan it knows for certain (the
+    live feeds are ULTRA only), and last its own path table.
+
+    ``tier_source`` says which one it was: ``"body"``, ``"caller"``,
+    ``"table"``, or ``None`` when nothing is known. The message names a plan
+    only for ``"body"`` and ``"caller"``. A plan from the path table can be
+    out of date, so the message then says "a higher plan".
     """
 
     status_code = 403
 
-    def __init__(self, *args: Any, required_tier: str | None = None, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        *args: Any,
+        required_tier: str | None = None,
+        tier_source: str | None = None,
+        **kwargs: Any,
+    ) -> None:
         super().__init__(*args, **kwargs)
         self.required_tier = required_tier
+        if tier_source is None and required_tier is not None:
+            tier_source = "caller"
+        self.tier_source = tier_source
+
+    @property
+    def named_tier(self) -> str | None:
+        """The plan the API (or a certain caller) named, else ``None``."""
+        if self.tier_source in _NAMED_SOURCES:
+            return self.required_tier
+        return None
 
     def __str__(self) -> str:
         base = super().__str__()
-        if self.required_tier:
-            return (
-                f"{base} — this endpoint requires the {self.required_tier} tier. See https://livetennisapi.com/#pricing"
-            )
-        return base
+        needs = f"the {self.named_tier} plan" if self.named_tier else "a higher plan"
+        return f"{base}: this endpoint needs {needs}. See https://livetennisapi.com/#pricing"
 
 
 class NotFound(APIStatusError):

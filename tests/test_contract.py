@@ -177,14 +177,14 @@ def test_limit_is_respected(client):
 
 
 @needs_key
-def test_events_are_pro_gated(client):
+def test_events_are_ultra_gated(client):
     page = client.list_matches(status="live", limit=1) or client.list_completed_matches(limit=1)
     if not len(page):
         pytest.skip("no matches available")
     try:
         events = client.list_match_events(page[0].id, limit=5)
     except UpgradeRequired as exc:
-        assert exc.required_tier == "PRO"
+        assert exc.required_tier == "ULTRA"
         assert exc.error_code == "upgrade_required"
     else:
         for event in events:
@@ -192,14 +192,14 @@ def test_events_are_pro_gated(client):
 
 
 @needs_key
-def test_markets_are_pro_gated(client):
+def test_markets_are_ultra_gated(client):
     page = client.list_matches(status="live", limit=1)
     if not len(page):
         pytest.skip("no live matches")
     try:
         markets = client.list_markets(page[0].id)
     except UpgradeRequired as exc:
-        assert exc.required_tier == "PRO"
+        assert exc.required_tier == "ULTRA"
     else:
         for market in markets:
             assert market.id is not None

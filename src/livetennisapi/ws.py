@@ -63,6 +63,7 @@ from .errors import (
     ServiceUnavailable,
     Unauthorized,
     UpgradeRequired,
+    _plan_named_in,
 )
 from .models import LivePoint, Model, Score
 
@@ -330,7 +331,11 @@ class LiveScoreStream(_BaseClient):
         if cls is not None:
             kwargs: dict[str, Any] = {}
             if cls is UpgradeRequired:
-                kwargs["required_tier"] = "ULTRA"
+                # The feed is ULTRA only, so the caller knows the plan when
+                # the frame names none.
+                named = _plan_named_in(frame)
+                kwargs["required_tier"] = named or "ULTRA"
+                kwargs["tier_source"] = "body" if named else "caller"
             raise cls(
                 f"the live feed refused the connection: {code}",
                 status_code=0,

@@ -345,8 +345,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         _out("Unauthorized — the key is missing, unknown, or disabled.")
         return 2
     except UpgradeRequired as exc:
-        tier = exc.required_tier or "a higher"
-        _out(f"This endpoint needs the {tier} tier. See https://livetennisapi.com/#pricing")
+        needs = f"the {exc.named_tier} plan" if exc.named_tier else "a higher plan"
+        _out(f"This endpoint needs {needs}. See https://livetennisapi.com/#pricing")
         return 3
     except RateLimited as exc:
         wait = f" Retry after {exc.retry_after:g}s." if exc.retry_after else ""
